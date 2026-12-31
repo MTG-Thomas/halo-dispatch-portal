@@ -32,7 +32,7 @@
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-resizable-panels": "^3.0.6",
-    "react-router-dom": "^7.18.4",
+    "react-router-dom": "^7.18.8",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.3.1",
     "zustand": "^5.0.8"
@@ -47,7 +47,7 @@
     "tailwindcss": "^4.1.16",
     "tailwindcss-animate": "^1.0.7",
     "typescript": "~5.9.3",
-    "vite": "^7.1.7"
+    "vite": "^7.3.8"
   },
   "overrides": {
     "baseline-browser-mapping": "2.11.0",
