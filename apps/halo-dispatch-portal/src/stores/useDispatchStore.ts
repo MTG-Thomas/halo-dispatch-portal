@@ -85,7 +85,8 @@ interface DispatchState {
     // Pagination
     currentPage: number;
     pageSize: number;
-    totalRecords: number;
+    totalRecords: number | null;
+    totalPages: number;
 
     // Auto-refresh
     autoRefreshEnabled: boolean;
@@ -180,6 +181,9 @@ interface DispatchState {
     refreshReferenceCache: (cacheType: string, ids?: number[]) => Promise<void>;
 }
 
+// A background refresh may still be in flight when the user changes pages or lists.
+let latestTicketRequest = 0;
+
 export const useDispatchStore = create<DispatchState>((set, get) => ({
     // Initial Data
     agents: [],
@@ -219,6 +223,7 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
     currentPage: 1,
     pageSize: 100,
     totalRecords: 0,
+    totalPages: 0,
     autoRefreshEnabled: false,
     autoRefreshInterval: 60000, // 60 seconds
     lastRefreshTime: null,
@@ -810,6 +815,7 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
 
     // Set Selected Ticket Area
     setSelectedTicketArea: (ticketAreaId) => {
+        latestTicketRequest++;
         set({
             selectedTicketAreaId: ticketAreaId,
             viewLists: [],
@@ -817,6 +823,11 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
             haloTickets: [],
             ticketsByList: new Map(),
             currentPage: 1,
+            totalRecords: 0,
+            totalPages: 0,
+            ticketsLoading: false,
+            ticketsRefreshing: false,
+            ticketsError: null,
         });
 
         // Automatically load view lists for the new area
@@ -850,13 +861,20 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
 
     // Select Lists
     selectLists: (listIds) => {
-        set({ selectedListIds: listIds, currentPage: 1 });
+        set({ selectedListIds: listIds, currentPage: 1, totalRecords: 0, totalPages: 0 });
 
         // Automatically load tickets for the new selection
         if (listIds.length > 0) {
             get().loadTicketsForLists(listIds, 1);
         } else {
-            set({ haloTickets: [], ticketsByList: new Map(), totalRecords: 0 });
+            latestTicketRequest++;
+            set({
+                haloTickets: [],
+                ticketsByList: new Map(),
+                ticketsLoading: false,
+                ticketsRefreshing: false,
+                ticketsError: null,
+            });
         }
     },
 
@@ -884,12 +902,16 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
             return;
         }
 
-        // Use ticketsRefreshing for background refreshes, ticketsLoading for initial load
-        if (isRefresh) {
-            set({ ticketsRefreshing: true, ticketsError: null });
-        } else {
-            set({ ticketsLoading: true, ticketsError: null });
-        }
+        if (isRefresh && (state.ticketsLoading || state.ticketsRefreshing)) return;
+        const request = ++latestTicketRequest;
+        // After a failed navigation, the retained rows may belong to a different page or list.
+        const backgroundRefresh = isRefresh && state.ticketsError === null;
+        set({
+            currentPage: pageToLoad,
+            ticketsLoading: !backgroundRefresh,
+            ticketsRefreshing: backgroundRefresh,
+            ticketsError: null,
+        });
 
         try {
             // Fetch tickets for each list separately
@@ -905,10 +927,12 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
                     listId,
                     tickets: response.tickets,
                     recordCount: response.record_count,
+                    pageCount: Math.ceil((response.record_count ?? 0) / (response.page_size || state.pageSize)),
                 }))
             );
 
             const results = await Promise.all(ticketPromises);
+            if (request !== latestTicketRequest) return;
 
             // Store tickets by list
             const newTicketsByList = new Map<number, HaloTicket[]>();
@@ -974,19 +998,24 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
                 await get().loadClientCacheInternal(enrichmentCache);
             }
 
+            if (request !== latestTicketRequest) return;
             const enrichedTickets = allTickets.map((ticket) =>
                 enrichTicket(ticket, enrichmentCache)
             );
 
+            // Each list advances independently at the same page number. Overlapping
+            // lists have no known unique total, even when we know their page counts.
             set({
                 ticketsByList: newTicketsByList,
                 haloTickets: enrichedTickets,
-                totalRecords: enrichedTickets.length, // Use deduplicated count
+                totalRecords: results.length === 1 ? results[0].recordCount ?? null : null,
+                totalPages: Math.max(pageToLoad, ...results.map(({ pageCount }) => pageCount)),
                 ticketsLoading: false,
                 ticketsRefreshing: false,
                 lastRefreshTime: new Date(),
             });
         } catch (error) {
+            if (request !== latestTicketRequest) return;
             console.error("Failed to load tickets:", error);
             set({
                 ticketsError:
@@ -1005,19 +1034,18 @@ export const useDispatchStore = create<DispatchState>((set, get) => ({
         await state.loadTicketsForLists(
             state.selectedListIds,
             state.currentPage,
-            true // isRefresh - don't show loading spinner
+            true
         );
     },
 
     // Set Page
     setPage: (page) => {
-        set({ currentPage: page });
         get().loadTicketsForLists(undefined, page);
     },
 
     // Set Page Size
     setPageSize: (size) => {
-        set({ pageSize: size, currentPage: 1 });
+        set({ pageSize: size, currentPage: 1, totalRecords: 0, totalPages: 0 });
         get().loadTicketsForLists(undefined, 1);
     },
 
