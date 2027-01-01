@@ -226,7 +226,7 @@ export function TicketList() {
     ticketsError,
     selectedTicketAreaId,
     currentPage,
-    pageSize,
+    totalPages,
     totalRecords,
     setPage,
     agents,
@@ -269,8 +269,7 @@ export function TicketList() {
     });
   }, [haloTickets, searchTerm]);
 
-  // Calculate total pages
-  const totalPages = Math.ceil(totalRecords / pageSize);
+  const ticketCount = totalRecords ?? haloTickets.length;
 
   // Calculate table width based on whether columns have custom widths
   const tableStyle = useMemo(() => {
@@ -437,8 +436,8 @@ export function TicketList() {
         {/* Header with search bar and refresh controls */}
         {selectedListIds.length > 0 && (
           <div className="p-3 border-b bg-muted/30 flex-shrink-0">
-            <div className="flex items-center gap-3">
-              <div className="relative flex-1 max-w-md">
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="relative flex-1 min-w-40 max-w-md">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                 <Input
                   type="text"
@@ -448,9 +447,12 @@ export function TicketList() {
                   className="pl-9"
                 />
               </div>
-              <span className="text-sm font-medium text-muted-foreground">
-                {totalRecords} {totalRecords === 1 ? 'Ticket' : 'Tickets'}
-              </span>
+              {!ticketsLoading && !ticketsError && (
+                <span className="text-sm font-medium text-muted-foreground">
+                  {ticketCount} {ticketCount === 1 ? 'Ticket' : 'Tickets'}
+                  {totalRecords === null && ' on this page'}
+                </span>
+              )}
               <Button
                 variant="outline"
                 size="sm"
@@ -551,7 +553,7 @@ export function TicketList() {
       </div>
 
       {/* Pagination */}
-      {!ticketsLoading && selectedListIds.length > 0 && totalPages > 0 && (
+      {!ticketsLoading && selectedListIds.length > 0 && totalPages > 1 && (
         <div className="p-3 border-t bg-muted/30 flex-shrink-0 flex items-center justify-center">
           <Pagination
             currentPage={currentPage}

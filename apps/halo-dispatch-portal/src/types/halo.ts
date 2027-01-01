@@ -293,9 +293,10 @@ export interface TicketColumn {
 }
 
 export interface TicketsResponse {
-    page_no: number;
-    page_size: number;
-    record_count: number;
+    // The list_tickets workflow also wraps bare arrays as { tickets }.
+    page_no?: number;
+    page_size?: number;
+    record_count?: number;
     tickets: Ticket[];
     columns_id?: number;
     columns_tilehtml?: string;

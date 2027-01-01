@@ -8,6 +8,25 @@ import yaml
 from functions import halo_dispatch
 
 
+@pytest.mark.parametrize("paged", [True, False])
+def test_list_tickets_preserves_paging_metadata_when_present(monkeypatch, paged):
+    rows = [{"id": 26}]
+    page = {"page_no": 2, "page_size": 25, "record_count": 26, "tickets": rows}
+
+    async def list_tickets(**params):
+        assert params["pageinate"] is True
+        assert params["list_id"] == 3
+        assert params["ticketarea_id"] == 7
+        assert params["page_no"] == 2
+        assert params["page_size"] == 25
+        return halo_dispatch.halopsa.DotDict(page) if paged else rows
+
+    monkeypatch.setattr(halo_dispatch.halopsa, "list_tickets", list_tickets)
+    result = asyncio.run(halo_dispatch.list_tickets(3, 7, page_no=2, page_size=25))
+
+    assert result == (page if paged else {"tickets": rows})
+
+
 def test_replace_agent_cache_removes_stale_rows_and_normalizes_email(monkeypatch):
     calls: dict[str, object] = {}
 
